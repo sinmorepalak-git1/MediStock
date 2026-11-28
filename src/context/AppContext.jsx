@@ -181,17 +181,21 @@ export function AppProvider({ children }) {
       }
 
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-        try {
-          const user = await fetchAuthorizedProfile(session.user);
-          if (mounted) setCurrentUser(user);
-        } catch (err) {
-          if (mounted) {
-            setCurrentUser(null);
-            addToast(err.message, 'danger', 'Authentication Error');
+        // Defer DB profile fetch outside Supabase's auth callback to prevent Web Lock contention
+        setTimeout(async () => {
+          if (!mounted) return;
+          try {
+            const user = await fetchAuthorizedProfile(session.user);
+            if (mounted) setCurrentUser(user);
+          } catch (err) {
+            if (mounted) {
+              setCurrentUser(null);
+              addToast(err.message, 'danger', 'Authentication Error');
+            }
+          } finally {
+            if (mounted) setAuthLoading(false);
           }
-        } finally {
-          if (mounted) setAuthLoading(false);
-        }
+        }, 0);
       }
     });
 

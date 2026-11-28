@@ -44,6 +44,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const {
     currentUser,
+    isPasswordRecovery,
     isSupabaseConfigured,
     signInWithEmail,
     registerAccount,
@@ -80,10 +81,10 @@ export default function LoginPage() {
 
   // Redirect already-authenticated users straight to their DB-validated dashboard
   useEffect(() => {
-    if (currentUser?.role) {
+    if (currentUser?.role && !isPasswordRecovery) {
       navigate(`/${currentUser.role}`, { replace: true });
     }
-  }, [currentUser, navigate]);
+  }, [currentUser, isPasswordRecovery, navigate]);
 
   // Prevent 'admin' from ever staying selected in Register mode
   useEffect(() => {
