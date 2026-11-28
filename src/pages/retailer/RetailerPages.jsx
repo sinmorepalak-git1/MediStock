@@ -16,6 +16,10 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   RotateCcw,
+  FileText,
+  Store,
+  Zap,
+  ArrowUpDown,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -36,6 +40,7 @@ export function RetailerOverview() {
   const { currentUser, orders, medicines, setSelectedCompareMedicineId } = useApp();
   const navigate = useNavigate();
   const [viewOrder, setViewOrder] = useState(null);
+  const [sortConfig, setSortConfig] = useState({ key: 'date', direction: 'desc' });
 
   const myOrders = useMemo(
     () =>
@@ -47,7 +52,11 @@ export function RetailerOverview() {
     [orders, currentUser]
   );
 
-  const pendingCount = myOrders.filter((o) => o.status === 'Pending' || o.status === 'Processing').length;
+  const pendingOrdersList = useMemo(
+    () => myOrders.filter((o) => o.status === 'Pending' || o.status === 'Processing'),
+    [myOrders]
+  );
+  const pendingCount = pendingOrdersList.length;
   const completedCount = myOrders.filter((o) => o.status === 'Completed').length;
   const totalPurchaseValue = myOrders
     .filter((o) => o.status !== 'Rejected')
@@ -55,18 +64,38 @@ export function RetailerOverview() {
 
   const frequentMeds = medicines.filter((m) => m.frequentlyPurchased).slice(0, 4);
 
+  const handleSort = (key) => {
+    setSortConfig((prev) =>
+      prev.key === key
+        ? { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' }
+        : { key, direction: 'desc' }
+    );
+  };
+
+  const sortedRecentOrders = useMemo(() => {
+    const list = [...myOrders];
+    list.sort((a, b) => {
+      const dir = sortConfig.direction === 'asc' ? 1 : -1;
+      if (sortConfig.key === 'totalAmount') return (a.totalAmount - b.totalAmount) * dir;
+      if (sortConfig.key === 'date') return a.date.localeCompare(b.date) * dir;
+      return String(a[sortConfig.key] || '').localeCompare(String(b[sortConfig.key] || '')) * dir;
+    });
+    return list.slice(0, 5);
+  }, [myOrders, sortConfig]);
+
   const recentColumns = [
-    { key: 'id', header: 'Order ID', render: (r) => <span className="font-bold text-[#15345B]">{r.id}</span> },
-    { key: 'wholesalerName', header: 'Wholesaler' },
-    { key: 'date', header: 'Order Date' },
+    { key: 'id', header: 'Order ID', sortable: true, render: (r) => <span className="font-bold text-[#15345B]">{r.id}</span> },
+    { key: 'wholesalerName', header: 'Wholesaler', sortable: true },
+    { key: 'date', header: 'Order Date', sortable: true },
     { key: 'itemsCount', header: 'Items', render: (r) => `${r.itemsCount} SKUs` },
     {
       key: 'totalAmount',
       header: 'Total (Demo)',
       align: 'right',
+      sortable: true,
       render: (r) => <span className="font-semibold">₹{r.totalAmount.toLocaleString('en-IN')}</span>,
     },
-    { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+    { key: 'status', header: 'Status', sortable: true, render: (r) => <StatusBadge status={r.status} /> },
     {
       key: 'action',
       header: 'Details',
@@ -80,6 +109,44 @@ export function RetailerOverview() {
           View
         </button>
       ),
+    },
+  ];
+
+  const quickActions = [
+    {
+      label: 'Search Medicines',
+      desc: 'Filter by brand, salt & strength',
+      icon: Search,
+      tone: 'bg-[#15345B] text-white',
+      onClick: () => navigate('/retailer/find-medicines'),
+    },
+    {
+      label: 'Compare Wholesalers',
+      desc: 'Check indicative rates & MOQs',
+      icon: Scale,
+      tone: 'bg-[#16A6A1] text-white',
+      onClick: () => navigate('/retailer/compare-prices'),
+    },
+    {
+      label: 'Track My Orders',
+      desc: `${pendingCount} active procurement requests`,
+      icon: ShoppingBag,
+      tone: 'bg-amber-50 text-amber-700 border border-amber-200',
+      onClick: () => navigate('/retailer/orders'),
+    },
+    {
+      label: 'Review GST Invoices',
+      desc: 'View & download billing previews',
+      icon: FileText,
+      tone: 'bg-[#F5F8FC] text-[#15345B] border border-slate-200',
+      onClick: () => navigate('/retailer/invoices'),
+    },
+    {
+      label: 'My Pharmacy Shop',
+      desc: 'Verify license & delivery address',
+      icon: Store,
+      tone: 'bg-[#F5F8FC] text-[#15345B] border border-slate-200',
+      onClick: () => navigate('/retailer/shop'),
     },
   ];
 
@@ -118,7 +185,7 @@ export function RetailerOverview() {
         </div>
       </div>
 
-      {/* KPI Cards */}
+      {/* Four Statistic Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <StatCard
           title="Total Orders"
@@ -130,12 +197,13 @@ export function RetailerOverview() {
           onClick={() => navigate('/retailer/orders')}
         />
         <StatCard
-          title="Pending & Active"
+          title="Pending Orders"
           value={pendingCount}
           subtitle="Awaiting wholesaler confirmation"
           icon={Clock}
           tone="amber"
           badge="Demo"
+          onClick={() => navigate('/retailer/orders')}
         />
         <StatCard
           title="Completed Orders"
@@ -144,6 +212,7 @@ export function RetailerOverview() {
           icon={CheckCircle2}
           tone="green"
           badge="Demo"
+          onClick={() => navigate('/retailer/order-history')}
         />
         <StatCard
           title="Total Purchase Value"
@@ -152,10 +221,45 @@ export function RetailerOverview() {
           icon={IndianRupee}
           tone="teal"
           badge="Demo"
+          onClick={() => navigate('/retailer/invoices')}
         />
       </div>
 
-      {/* Chart + Frequently Purchased */}
+      {/* Quick Actions Strip */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
+        <div className="flex items-center justify-between mb-3.5">
+          <div className="flex items-center gap-2">
+            <Zap className="w-4 h-4 text-[#16A6A1]" />
+            <h3 className="text-sm font-bold text-[#15345B] uppercase tracking-wider">Quick Actions</h3>
+          </div>
+          <span className="text-[11px] text-slate-400">One-click procurement shortcuts</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          {quickActions.map((act) => {
+            const Icon = act.icon;
+            return (
+              <button
+                key={act.label}
+                type="button"
+                onClick={act.onClick}
+                className="text-left p-3.5 rounded-xl border border-slate-200/80 hover:border-[#16A6A1]/60 hover:shadow-xs transition-all flex items-start gap-3 bg-white cursor-pointer group"
+              >
+                <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${act.tone}`}>
+                  <Icon className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#15345B] group-hover:text-[#16A6A1] transition-colors truncate">
+                    {act.label}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{act.desc}</p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Order Activity Chart + Frequently Purchased Medicines */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7">
           <ChartCard
@@ -221,22 +325,77 @@ export function RetailerOverview() {
         </div>
       </div>
 
-      {/* Recent Orders */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-bold text-[#15345B]">Recent Purchase Requests</h3>
-            <p className="text-xs text-slate-500">Latest orders placed across verified wholesalers</p>
+      {/* Pending Order Requests + Recent Orders */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+        <div className="xl:col-span-4 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs flex flex-col">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-base font-bold text-[#15345B]">Pending Order Requests</h3>
+              <p className="text-xs text-slate-500">Orders awaiting confirmation or dispatch</p>
+            </div>
+            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
+              {pendingOrdersList.length}
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={() => navigate('/retailer/orders')}
-            className="text-xs font-semibold text-[#16A6A1] hover:underline cursor-pointer"
-          >
-            View All Orders →
-          </button>
+
+          <div className="space-y-3 flex-1">
+            {pendingOrdersList.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-500">
+                No pending order requests at the moment.
+              </div>
+            ) : (
+              pendingOrdersList.map((ord) => (
+                <div
+                  key={ord.id}
+                  className="p-3.5 rounded-xl bg-[#F5F8FC] border border-slate-200/80 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#15345B]">{ord.id}</span>
+                    <StatusBadge status={ord.status} />
+                  </div>
+                  <p className="text-xs font-semibold text-slate-700 truncate">{ord.wholesalerName}</p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {ord.items.map((i) => `${i.name} (${i.qty})`).join(', ')}
+                  </p>
+                  <div className="pt-1.5 border-t border-slate-200/70 flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#15345B]">
+                      ₹{ord.totalAmount.toLocaleString('en-IN')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setViewOrder(ord)}
+                      className="text-xs font-semibold text-[#16A6A1] hover:underline cursor-pointer"
+                    >
+                      Inspect →
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         </div>
-        <DataTable columns={recentColumns} data={myOrders.slice(0, 5)} />
+
+        <div className="xl:col-span-8 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-bold text-[#15345B]">Recent Orders</h3>
+              <p className="text-xs text-slate-500">Click column headers to sort recent purchase requests</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/retailer/orders')}
+              className="text-xs font-semibold text-[#16A6A1] hover:underline cursor-pointer"
+            >
+              View All Orders →
+            </button>
+          </div>
+          <DataTable
+            columns={recentColumns}
+            data={sortedRecentOrders}
+            sortConfig={sortConfig}
+            onSort={handleSort}
+          />
+        </div>
       </div>
 
       <OrderDetailsModal order={viewOrder} onClose={() => setViewOrder(null)} />
@@ -250,14 +409,21 @@ export function FindMedicinesPage() {
 
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All Categories');
+  const [brandFilter, setBrandFilter] = useState('All Brands');
   const [dosageForm, setDosageForm] = useState('All Forms');
   const [strength, setStrength] = useState('All Strengths');
+  const [sortBy, setSortBy] = useState('name-asc');
   const [viewMode, setViewMode] = useState('cards');
   const [inStockOnly, setInStockOnly] = useState(false);
 
+  const brandOptions = useMemo(
+    () => ['All Brands', ...Array.from(new Set(medicines.map((m) => m.brand))).sort()],
+    [medicines]
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return medicines.filter((m) => {
+    const list = medicines.filter((m) => {
       const matchesQuery =
         !q ||
         m.name.toLowerCase().includes(q) ||
@@ -265,19 +431,35 @@ export function FindMedicinesPage() {
         m.saltComposition.toLowerCase().includes(q) ||
         m.genericName.toLowerCase().includes(q);
       const matchesCategory = category === 'All Categories' || m.category === category;
+      const matchesBrand = brandFilter === 'All Brands' || m.brand === brandFilter;
       const matchesForm = dosageForm === 'All Forms' || m.dosageForm === dosageForm;
       const matchesStrength = strength === 'All Strengths' || m.strength === strength;
       const totalOfferStock = m.offers.reduce((acc, o) => acc + o.stock, 0);
       const matchesStock = !inStockOnly || totalOfferStock > 0;
-      return matchesQuery && matchesCategory && matchesForm && matchesStrength && matchesStock;
+      return matchesQuery && matchesCategory && matchesBrand && matchesForm && matchesStrength && matchesStock;
     });
-  }, [medicines, query, category, dosageForm, strength, inStockOnly]);
+
+    list.sort((a, b) => {
+      const aMin = Math.min(...a.offers.map((o) => o.price));
+      const bMin = Math.min(...b.offers.map((o) => o.price));
+      const aStock = a.offers.reduce((s, o) => s + o.stock, 0);
+      const bStock = b.offers.reduce((s, o) => s + o.stock, 0);
+      if (sortBy === 'price-asc') return aMin - bMin;
+      if (sortBy === 'price-desc') return bMin - aMin;
+      if (sortBy === 'stock-desc') return bStock - aStock;
+      return a.name.localeCompare(b.name);
+    });
+
+    return list;
+  }, [medicines, query, category, brandFilter, dosageForm, strength, sortBy, inStockOnly]);
 
   const resetFilters = () => {
     setQuery('');
     setCategory('All Categories');
+    setBrandFilter('All Brands');
     setDosageForm('All Forms');
     setStrength('All Strengths');
+    setSortBy('name-asc');
     setInStockOnly(false);
   };
 
@@ -289,24 +471,29 @@ export function FindMedicinesPage() {
   const tableColumns = [
     {
       key: 'name',
-      header: 'Medicine & Salt Composition',
+      header: 'Medicine & Generic',
       render: (m) => (
         <div>
           <p className="font-bold text-[#15345B]">{m.name}</p>
-          <p className="text-xs text-slate-500">{m.saltComposition}</p>
+          <p className="text-xs text-slate-500">{m.genericName} • {m.saltComposition}</p>
         </div>
       ),
     },
     { key: 'brand', header: 'Brand' },
     { key: 'strength', header: 'Strength' },
-    { key: 'dosageForm', header: 'Form' },
+    { key: 'dosageForm', header: 'Dosage Form' },
     { key: 'packSize', header: 'Pack Size' },
     {
       key: 'availability',
       header: 'Availability',
       render: (m) => {
         const totalStock = m.offers.reduce((s, o) => s + o.stock, 0);
-        return <StatusBadge status={getStockStatus(totalStock, m.reorderLevel)} />;
+        return (
+          <div className="space-y-0.5">
+            <StatusBadge status={getStockStatus(totalStock, m.reorderLevel)} />
+            <p className="text-[11px] text-slate-400">{totalStock} packs across {m.offers.length} suppliers</p>
+          </div>
+        );
       },
     },
     {
@@ -336,12 +523,24 @@ export function FindMedicinesPage() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by medicine name, brand, generic name, or salt composition (e.g., Amoxicillin, Paracetamol)..."
+              placeholder="Search by medicine name, brand, generic name, or salt composition (e.g., Amoxicillin, Metformin)..."
               className="w-full pl-11 pr-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#16A6A1]"
             />
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white text-[#15345B] focus:outline-none focus:border-[#16A6A1]"
+              aria-label="Sort medicines"
+            >
+              <option value="name-asc">Sort: Name (A–Z)</option>
+              <option value="price-asc">Sort: Lowest Price</option>
+              <option value="price-desc">Sort: Highest Price</option>
+              <option value="stock-desc">Sort: Highest Stock</option>
+            </select>
+
             <button
               type="button"
               onClick={() => setViewMode('cards')}
@@ -369,14 +568,24 @@ export function FindMedicinesPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-1">
           <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
+            value={brandFilter}
+            onChange={(e) => setBrandFilter(e.target.value)}
             className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#16A6A1]"
           >
-            {MEDICINE_CATEGORIES.map((c) => (
-              <option key={c} value={c}>{c}</option>
+            {brandOptions.map((b) => (
+              <option key={b} value={b}>{b}</option>
+            ))}
+          </select>
+
+          <select
+            value={strength}
+            onChange={(e) => setStrength(e.target.value)}
+            className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#16A6A1]"
+          >
+            {STRENGTH_FILTERS.map((s) => (
+              <option key={s} value={s}>{s}</option>
             ))}
           </select>
 
@@ -391,12 +600,12 @@ export function FindMedicinesPage() {
           </select>
 
           <select
-            value={strength}
-            onChange={(e) => setStrength(e.target.value)}
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
             className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#16A6A1]"
           >
-            {STRENGTH_FILTERS.map((s) => (
-              <option key={s} value={s}>{s}</option>
+            {MEDICINE_CATEGORIES.map((c) => (
+              <option key={c} value={c}>{c}</option>
             ))}
           </select>
 
@@ -408,7 +617,7 @@ export function FindMedicinesPage() {
                 onChange={(e) => setInStockOnly(e.target.checked)}
                 className="rounded border-slate-300 text-[#16A6A1] focus:ring-[#16A6A1]"
               />
-              Available stock only
+              In Stock Only
             </label>
             <button
               type="button"
@@ -436,7 +645,7 @@ export function FindMedicinesPage() {
         <EmptyState
           icon={Pill}
           title="No medicines match your filters"
-          description="Try searching by salt composition or clearing category/strength filters."
+          description="Try searching by generic name or salt composition, or clear active brand/strength filters."
           actionLabel="Clear All Filters"
           onAction={resetFilters}
         />
@@ -463,7 +672,9 @@ export function FindMedicinesPage() {
                   </div>
 
                   <h3 className="text-base font-bold text-[#15345B] mt-3">{med.name}</h3>
-                  <p className="text-xs font-medium text-[#16A6A1] mt-0.5">{med.brand}</p>
+                  <p className="text-xs font-semibold text-[#16A6A1] mt-0.5">
+                    {med.brand} • <span className="text-slate-500 font-normal">{med.genericName}</span>
+                  </p>
                   <p className="text-xs text-slate-500 mt-1.5 line-clamp-2">{med.saltComposition}</p>
 
                   <div className="grid grid-cols-3 gap-2 mt-4 p-3 rounded-xl bg-[#F5F8FC] text-xs">
@@ -487,7 +698,7 @@ export function FindMedicinesPage() {
                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
                   <div>
                     <p className="text-[10px] uppercase font-semibold text-slate-400">
-                      From ({med.offers.length} Wholesalers)
+                      {totalStock} packs • {med.offers.length} Wholesalers
                     </p>
                     <p className="text-base font-extrabold text-[#15345B]">
                       ₹{lowestPrice.toFixed(2)} <span className="text-xs font-normal text-slate-400">/ pack</span>
@@ -522,6 +733,7 @@ export function ComparePricesPage() {
   const navigate = useNavigate();
 
   const [sortBy, setSortBy] = useState('price');
+  const [viewMode, setViewMode] = useState('cards');
   const [detailWholesaler, setDetailWholesaler] = useState(null);
   const [orderOffer, setOrderOffer] = useState(null);
   const [qty, setQty] = useState(10);
@@ -537,6 +749,7 @@ export function ComparePricesPage() {
     if (sortBy === 'price') list.sort((a, b) => a.price - b.price);
     if (sortBy === 'stock') list.sort((a, b) => b.stock - a.stock);
     if (sortBy === 'moq') list.sort((a, b) => a.moq - b.moq);
+    if (sortBy === 'rating') list.sort((a, b) => b.rating - a.rating);
     return list;
   }, [selectedMed, sortBy]);
 
@@ -562,6 +775,60 @@ export function ComparePricesPage() {
     navigate('/retailer/orders');
   };
 
+  const offerColumns = [
+    {
+      key: 'wholesalerName',
+      header: 'Wholesaler',
+      render: (o) => (
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-[#15345B]">{o.wholesalerName}</span>
+            {o.price === lowestPrice && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#16A6A1]/15 text-[#118A85]">
+                Lowest
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-slate-500">SLA: {o.deliverySla}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'price',
+      header: 'Indicative Price',
+      align: 'right',
+      render: (o) => <span className="font-bold text-[#15345B]">₹{o.price.toFixed(2)}</span>,
+    },
+    { key: 'stock', header: 'Available Stock', align: 'right', render: (o) => `${o.stock} packs` },
+    { key: 'moq', header: 'Min Order Qty', align: 'right', render: (o) => `${o.moq} packs` },
+    { key: 'location', header: 'Location' },
+    { key: 'lastUpdated', header: 'Last Updated' },
+    {
+      key: 'actions',
+      header: 'Actions',
+      align: 'right',
+      render: (o) => (
+        <div className="inline-flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setDetailWholesaler(wholesalers.find((w) => w.id === o.wholesalerId) || o)}
+            className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-[#15345B] hover:bg-slate-50 cursor-pointer"
+          >
+            Details
+          </button>
+          <button
+            type="button"
+            disabled={o.stock <= 0}
+            onClick={() => openOrderModal(o)}
+            className="px-3 py-1.5 rounded-xl bg-[#15345B] text-white text-xs font-semibold hover:bg-[#1E4473] disabled:opacity-50 cursor-pointer"
+          >
+            Select Wholesaler
+          </button>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
       {/* Medicine Selector Header */}
@@ -574,11 +841,11 @@ export function ComparePricesPage() {
             {selectedMed?.name} — {selectedMed?.strength}
           </h2>
           <p className="text-xs text-slate-500">
-            {selectedMed?.saltComposition} • {selectedMed?.dosageForm} • {selectedMed?.packSize}
+            {selectedMed?.brand} • {selectedMed?.saltComposition} • {selectedMed?.dosageForm} • {selectedMed?.packSize}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <select
             value={selectedMed?.id || ''}
             onChange={(e) => setSelectedCompareMedicineId(e.target.value)}
@@ -599,89 +866,115 @@ export function ComparePricesPage() {
             <option value="price">Sort: Lowest Price</option>
             <option value="stock">Sort: Highest Stock</option>
             <option value="moq">Sort: Lowest MOQ</option>
+            <option value="rating">Sort: Top Rated</option>
           </select>
+
+          <button
+            type="button"
+            onClick={() => setViewMode('cards')}
+            className={`p-2.5 rounded-xl border cursor-pointer ${
+              viewMode === 'cards' ? 'bg-[#15345B] text-white border-[#15345B]' : 'bg-white text-slate-600 border-slate-200'
+            }`}
+            title="Card View"
+          >
+            <LayoutGrid className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('table')}
+            className={`p-2.5 rounded-xl border cursor-pointer ${
+              viewMode === 'table' ? 'bg-[#15345B] text-white border-[#15345B]' : 'bg-white text-slate-600 border-slate-200'
+            }`}
+            title="Table View"
+          >
+            <List className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
-      {/* Wholesaler Offers Grid / Table */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {sortedOffers.map((offer) => {
-          const isBestPrice = offer.price === lowestPrice;
-          const wsFull = wholesalers.find((w) => w.id === offer.wholesalerId);
+      {/* Wholesaler Offers Grid or Table */}
+      {viewMode === 'table' ? (
+        <DataTable columns={offerColumns} data={sortedOffers} keyExtractor={(o) => o.wholesalerId} />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {sortedOffers.map((offer) => {
+            const isBestPrice = offer.price === lowestPrice;
+            const wsFull = wholesalers.find((w) => w.id === offer.wholesalerId);
 
-          return (
-            <div
-              key={offer.wholesalerId}
-              className={`bg-white rounded-2xl border p-5 shadow-xs flex flex-col justify-between gap-4 ${
-                isBestPrice ? 'border-[#16A6A1] ring-1 ring-[#16A6A1]/20' : 'border-slate-200/80'
-              }`}
-            >
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-base font-bold text-[#15345B]">{offer.wholesalerName}</h3>
-                      {isBestPrice && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#16A6A1]/15 text-[#118A85]">
-                          Best Indicative Rate
+            return (
+              <div
+                key={offer.wholesalerId}
+                className={`bg-white rounded-2xl border p-5 shadow-xs flex flex-col justify-between gap-4 ${
+                  isBestPrice ? 'border-[#16A6A1] ring-1 ring-[#16A6A1]/20' : 'border-slate-200/80'
+                }`}
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-base font-bold text-[#15345B]">{offer.wholesalerName}</h3>
+                        {isBestPrice && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#16A6A1]/15 text-[#118A85]">
+                            Best Indicative Rate
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 flex items-center gap-3 mt-1">
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-[#16A6A1]" />
+                          {offer.location}
                         </span>
-                      )}
+                        <span className="inline-flex items-center gap-1">
+                          <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
+                          {offer.rating}
+                        </span>
+                      </p>
                     </div>
-                    <p className="text-xs text-slate-500 flex items-center gap-3 mt-1">
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-[#16A6A1]" />
-                        {offer.location}
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                        {offer.rating}
-                      </span>
-                    </p>
+
+                    <div className="text-right">
+                      <p className="text-xl font-extrabold text-[#15345B]">₹{offer.price.toFixed(2)}</p>
+                      <p className="text-[10px] text-slate-400">Indicative / {selectedMed?.packSize}</p>
+                    </div>
                   </div>
 
-                  <div className="text-right">
-                    <p className="text-xl font-extrabold text-[#15345B]">₹{offer.price.toFixed(2)}</p>
-                    <p className="text-[10px] text-slate-400">Indicative / {selectedMed?.packSize}</p>
+                  <div className="grid grid-cols-3 gap-2.5 p-3 rounded-xl bg-[#F5F8FC] text-xs">
+                    <div>
+                      <p className="text-[10px] text-slate-400 uppercase font-semibold">Available Stock</p>
+                      <p className="font-bold text-[#15345B] mt-0.5">{offer.stock} packs</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-slate-400 uppercase font-semibold">Min Order (MOQ)</p>
+                      <p className="font-bold text-[#15345B] mt-0.5">{offer.moq} packs</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-slate-400 uppercase font-semibold">Last Updated</p>
+                      <p className="font-bold text-[#16A6A1] mt-0.5">{offer.lastUpdated}</p>
+                    </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2.5 p-3 rounded-xl bg-[#F5F8FC] text-xs">
-                  <div>
-                    <p className="text-[10px] text-slate-400 uppercase font-semibold">Available Stock</p>
-                    <p className="font-bold text-[#15345B] mt-0.5">{offer.stock} packs</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-slate-400 uppercase font-semibold">Min Order (MOQ)</p>
-                    <p className="font-bold text-[#15345B] mt-0.5">{offer.moq} packs</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-slate-400 uppercase font-semibold">Last Update</p>
-                    <p className="font-bold text-[#16A6A1] mt-0.5">{offer.lastUpdated}</p>
-                  </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setDetailWholesaler(wsFull || offer)}
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-[#15345B] hover:bg-slate-50 cursor-pointer"
+                  >
+                    View Details
+                  </button>
+                  <button
+                    type="button"
+                    disabled={offer.stock <= 0}
+                    onClick={() => openOrderModal(offer)}
+                    className="px-4 py-2 rounded-xl bg-[#15345B] text-white text-xs font-semibold hover:bg-[#1E4473] disabled:opacity-50 cursor-pointer"
+                  >
+                    Select Wholesaler
+                  </button>
                 </div>
               </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setDetailWholesaler(wsFull || offer)}
-                  className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-[#15345B] hover:bg-slate-50 cursor-pointer"
-                >
-                  View Details
-                </button>
-                <button
-                  type="button"
-                  disabled={offer.stock <= 0}
-                  onClick={() => openOrderModal(offer)}
-                  className="px-4 py-2 rounded-xl bg-[#15345B] text-white text-xs font-semibold hover:bg-[#1E4473] disabled:opacity-50 cursor-pointer"
-                >
-                  Select Wholesaler
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Wholesaler Details Modal */}
       <Modal
@@ -839,10 +1132,21 @@ export function ComparePricesPage() {
 }
 
 export function RetailerOrdersPage({ historyOnly = false }) {
-  const { currentUser, orders } = useApp();
+  const { currentUser, orders, setSelectedCompareMedicineId } = useApp();
+  const navigate = useNavigate();
+
   const [statusFilter, setStatusFilter] = useState('All');
   const [search, setSearch] = useState('');
+  const [sortConfig, setSortConfig] = useState({ key: 'date', direction: 'desc' });
   const [selectedOrder, setSelectedOrder] = useState(null);
+
+  const handleSort = (key) => {
+    setSortConfig((prev) =>
+      prev.key === key
+        ? { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' }
+        : { key, direction: 'desc' }
+    );
+  };
 
   const myOrders = useMemo(() => {
     const base = orders.filter(
@@ -854,32 +1158,61 @@ export function RetailerOrdersPage({ historyOnly = false }) {
       ? base.filter((o) => o.status === 'Completed' || o.status === 'Rejected')
       : base;
 
-    return scoped.filter((o) => {
+    const filtered = scoped.filter((o) => {
       const matchesStatus = statusFilter === 'All' || o.status === statusFilter;
       const q = search.trim().toLowerCase();
       const matchesSearch =
         !q ||
         o.id.toLowerCase().includes(q) ||
-        o.wholesalerName.toLowerCase().includes(q);
+        o.wholesalerName.toLowerCase().includes(q) ||
+        o.items.some((i) => i.name.toLowerCase().includes(q));
       return matchesStatus && matchesSearch;
     });
-  }, [orders, currentUser, historyOnly, statusFilter, search]);
+
+    filtered.sort((a, b) => {
+      const dir = sortConfig.direction === 'asc' ? 1 : -1;
+      if (sortConfig.key === 'totalAmount') return (a.totalAmount - b.totalAmount) * dir;
+      if (sortConfig.key === 'quantity') {
+        const aQty = a.items.reduce((s, i) => s + i.qty, 0);
+        const bQty = b.items.reduce((s, i) => s + i.qty, 0);
+        return (aQty - bQty) * dir;
+      }
+      if (sortConfig.key === 'date') return a.date.localeCompare(b.date) * dir;
+      return String(a[sortConfig.key] || '').localeCompare(String(b[sortConfig.key] || '')) * dir;
+    });
+
+    return filtered;
+  }, [orders, currentUser, historyOnly, statusFilter, search, sortConfig]);
 
   const statuses = historyOnly
     ? ['All', 'Completed', 'Rejected']
     : ['All', 'Pending', 'Accepted', 'Processing', 'Completed', 'Rejected'];
 
   const columns = [
-    { key: 'id', header: 'Order ID', render: (r) => <span className="font-bold text-[#15345B]">{r.id}</span> },
-    { key: 'wholesalerName', header: 'Wholesaler' },
-    { key: 'date', header: 'Order Date' },
+    { key: 'id', header: 'Order ID', sortable: true, render: (r) => <span className="font-bold text-[#15345B]">{r.id}</span> },
     {
       key: 'items',
-      header: 'Items',
+      header: 'Medicine Details',
       render: (r) => (
-        <span className="text-xs text-slate-600">
-          {r.items.map((i) => i.name).slice(0, 2).join(', ')}
-          {r.items.length > 2 ? ` +${r.items.length - 2} more` : ''}
+        <div className="max-w-xs">
+          <p className="font-semibold text-[#15345B] text-xs sm:text-sm truncate">
+            {r.items.map((i) => `${i.name} (${i.strength})`).join(', ')}
+          </p>
+          <p className="text-[11px] text-slate-400">
+            {r.items.length} line {r.items.length === 1 ? 'item' : 'items'}
+          </p>
+        </div>
+      ),
+    },
+    { key: 'wholesalerName', header: 'Wholesaler', sortable: true },
+    {
+      key: 'quantity',
+      header: 'Quantity',
+      align: 'right',
+      sortable: true,
+      render: (r) => (
+        <span className="font-medium">
+          {r.items.reduce((sum, i) => sum + i.qty, 0)} packs
         </span>
       ),
     },
@@ -887,9 +1220,11 @@ export function RetailerOrdersPage({ historyOnly = false }) {
       key: 'totalAmount',
       header: 'Total Amount',
       align: 'right',
+      sortable: true,
       render: (r) => <span className="font-semibold">₹{r.totalAmount.toLocaleString('en-IN')}</span>,
     },
-    { key: 'status', header: 'Order Status', render: (r) => <StatusBadge status={r.status} /> },
+    { key: 'date', header: 'Order Date', sortable: true },
+    { key: 'status', header: 'Status', sortable: true, render: (r) => <StatusBadge status={r.status} /> },
     {
       key: 'actions',
       header: 'Actions',
@@ -908,7 +1243,7 @@ export function RetailerOrdersPage({ historyOnly = false }) {
 
   return (
     <div className="space-y-5">
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5">
           {statuses.map((st) => (
             <button
@@ -926,21 +1261,44 @@ export function RetailerOrdersPage({ historyOnly = false }) {
           ))}
         </div>
 
-        <div className="relative w-full md:w-64">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search Order ID or Wholesaler..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#16A6A1]"
-          />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative flex-1 sm:w-60">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search Order ID, medicine, or wholesaler..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#16A6A1]"
+            />
+          </div>
+
+          <div className="inline-flex items-center gap-1.5">
+            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+            <select
+              value={`${sortConfig.key}-${sortConfig.direction}`}
+              onChange={(e) => {
+                const [key, direction] = e.target.value.split('-');
+                setSortConfig({ key, direction });
+              }}
+              className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white text-[#15345B] focus:outline-none focus:border-[#16A6A1]"
+              aria-label="Sort orders"
+            >
+              <option value="date-desc">Newest First</option>
+              <option value="date-asc">Oldest First</option>
+              <option value="totalAmount-desc">Highest Amount</option>
+              <option value="totalAmount-asc">Lowest Amount</option>
+              <option value="quantity-desc">Highest Quantity</option>
+            </select>
+          </div>
         </div>
       </div>
 
       <DataTable
         columns={columns}
         data={myOrders}
+        sortConfig={sortConfig}
+        onSort={handleSort}
         emptyTitle="No orders found"
         emptyDescription="No purchase requests match the selected status or search filter."
         emptyActionLabel="Reset Filters"
@@ -950,7 +1308,25 @@ export function RetailerOrdersPage({ historyOnly = false }) {
         }}
       />
 
-      <OrderDetailsModal order={selectedOrder} onClose={() => setSelectedOrder(null)} />
+      <OrderDetailsModal
+        order={selectedOrder}
+        onClose={() => setSelectedOrder(null)}
+        actions={
+          selectedOrder?.items?.[0]?.medicineId && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCompareMedicineId(selectedOrder.items[0].medicineId);
+                setSelectedOrder(null);
+                navigate('/retailer/compare-prices');
+              }}
+              className="px-4 py-2 rounded-xl text-sm font-semibold bg-[#16A6A1] text-white hover:bg-[#118A85] cursor-pointer"
+            >
+              Reorder / Compare Prices
+            </button>
+          )
+        }
+      />
     </div>
   );
 }

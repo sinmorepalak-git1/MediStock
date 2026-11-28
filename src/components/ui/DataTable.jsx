@@ -1,10 +1,13 @@
 import React from 'react';
+import { ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import EmptyState from './EmptyState';
 
 export default function DataTable({
   columns,
   data,
   loading = false,
+  sortConfig,
+  onSort,
   emptyTitle,
   emptyDescription,
   emptyActionLabel,
@@ -40,16 +43,46 @@ export default function DataTable({
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-slate-50/80 border-b border-slate-200/80">
-              {columns.map((col) => (
-                <th
-                  key={col.key}
-                  className={`px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap ${
-                    col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left'
-                  }`}
-                >
-                  {col.header}
-                </th>
-              ))}
+              {columns.map((col) => {
+                const isSortable = Boolean(col.sortable && onSort);
+                const isActive = sortConfig?.key === col.key;
+                const alignClass =
+                  col.align === 'right'
+                    ? 'text-right justify-end'
+                    : col.align === 'center'
+                    ? 'text-center justify-center'
+                    : 'text-left justify-start';
+
+                return (
+                  <th
+                    key={col.key}
+                    className={`px-4 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap ${
+                      col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left'
+                    }`}
+                  >
+                    {isSortable ? (
+                      <button
+                        type="button"
+                        onClick={() => onSort(col.key)}
+                        className={`inline-flex items-center gap-1 hover:text-[#15345B] transition-colors cursor-pointer ${alignClass}`}
+                      >
+                        <span>{col.header}</span>
+                        {isActive ? (
+                          sortConfig.direction === 'asc' ? (
+                            <ArrowUp className="w-3.5 h-3.5 text-[#16A6A1]" />
+                          ) : (
+                            <ArrowDown className="w-3.5 h-3.5 text-[#16A6A1]" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                        )}
+                      </button>
+                    ) : (
+                      col.header
+                    )}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-sm">
