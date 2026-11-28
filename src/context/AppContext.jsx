@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import {
   INITIAL_MEDICINES,
   INITIAL_WHOLESALERS,
@@ -10,6 +10,7 @@ import {
   INITIAL_AUDIT_LOGS,
   INITIAL_NOTIFICATIONS,
 } from '../data/mockData';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 const AppContext = createContext(null);
 
@@ -24,6 +25,8 @@ export const DEMO_USERS = {
     location: 'Mumbai, Maharashtra',
     licenseNo: 'RTL-MH-442190',
     avatarInitials: 'PN',
+    status: 'Verified',
+    authMode: 'demo',
   },
   wholesaler: {
     id: 'ws-1',
@@ -35,6 +38,8 @@ export const DEMO_USERS = {
     location: 'Mumbai, Maharashtra',
     licenseNo: 'DL-MH-MZ4-204819',
     avatarInitials: 'RK',
+    status: 'Verified',
+    authMode: 'demo',
   },
   admin: {
     id: 'adm-1',
@@ -46,11 +51,41 @@ export const DEMO_USERS = {
     location: 'HQ Operations, Mumbai',
     licenseNo: 'SYS-ADMIN-01',
     avatarInitials: 'SM',
+    status: 'Verified',
+    authMode: 'demo',
   },
 };
 
+function getInitials(name = 'MS') {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'MS';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function mapProfileToUser(authUser, profile) {
+  const fullName = profile.full_name || authUser.email?.split('@')[0] || 'MediStock User';
+  return {
+    id: profile.id,
+    role: profile.role,
+    name: fullName,
+    businessName: profile.business_name || 'MediStock Partner',
+    email: profile.email || authUser.email,
+    phone: profile.phone || '',
+    location: profile.location || '',
+    licenseNo: profile.license_no || 'Pending Verification',
+    status: profile.status || 'Pending',
+    avatarInitials: getInitials(fullName),
+    emailVerified: Boolean(authUser.email_confirmed_at),
+    authMode: 'supabase',
+  };
+}
+
 export function AppProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
+
   const [medicines, setMedicines] = useState(INITIAL_MEDICINES);
   const [wholesalers, setWholesalers] = useState(INITIAL_WHOLESALERS);
   const [retailers, setRetailers] = useState(INITIAL_RETAILERS);
@@ -68,12 +103,103 @@ export function AppProvider({ children }) {
     setToasts((prev) => [...prev, { id, message, type, title }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3800);
+    }, 4200);
   }, []);
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  // Fetch authoritative user profile & role from PostgreSQL (never trust client-supplied role)
+  const fetchAuthorizedProfile = useCallback(async (authUser) => {
+    if (!supabase || !authUser) return null;
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', authUser.id)
+      .single();
+
+    if (error || !data) {
+      throw new Error(
+        error?.message ||
+          'User profile not found in database. Please ensure the Supabase SQL migration has been executed.'
+      );
+    }
+
+    if (data.status === 'Suspended' || data.status === 'Rejected') {
+      await supabase.auth.signOut();
+      throw new Error(`Your account is currently ${data.status}. Please contact MediStock operations.`);
+    }
+
+    return mapProfileToUser(authUser, data);
+  }, []);
+
+  // Restore persistent session & subscribe to Supabase auth changes
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let mounted = true;
+
+    const initSession = async () => {
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+
+        if (session?.user && mounted) {
+          const user = await fetchAuthorizedProfile(session.user);
+          if (mounted) setCurrentUser(user);
+        }
+      } catch (err) {
+        if (mounted) {
+          setCurrentUser(null);
+          addToast(err.message, 'warning', 'Session Notice');
+        }
+      } finally {
+        if (mounted) setAuthLoading(false);
+      }
+    };
+
+    initSession();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (!mounted) return;
+
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      }
+
+      if (event === 'SIGNED_OUT' || !session?.user) {
+        setCurrentUser(null);
+        setAuthLoading(false);
+        return;
+      }
+
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        try {
+          const user = await fetchAuthorizedProfile(session.user);
+          if (mounted) setCurrentUser(user);
+        } catch (err) {
+          if (mounted) {
+            setCurrentUser(null);
+            addToast(err.message, 'danger', 'Authentication Error');
+          }
+        } finally {
+          if (mounted) setAuthLoading(false);
+        }
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription?.unsubscribe();
+    };
+  }, [fetchAuthorizedProfile, addToast]);
 
   const pushAuditLog = useCallback((actor, role, action, target, status = 'Success') => {
     const now = new Date();
@@ -91,28 +217,197 @@ export function AppProvider({ children }) {
     ]);
   }, []);
 
+  // Real Supabase Email/Password Login with DB role lookup
+  const signInWithEmail = useCallback(
+    async ({ email, password }) => {
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error(
+          'Supabase environment variables are not configured. Copy .env.example to .env and add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.'
+        );
+      }
+
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      const user = await fetchAuthorizedProfile(data.user);
+      setCurrentUser(user);
+      addToast(`Signed in as ${user.name} (${user.role.toUpperCase()})`, 'success', 'Welcome Back');
+      return user;
+    },
+    [fetchAuthorizedProfile, addToast]
+  );
+
+  // Real Supabase Registration (Retailer & Wholesaler ONLY — Admin prohibited)
+  const registerAccount = useCallback(
+    async ({ role, email, password, fullName, businessName, licenseNo, location, phone = '' }) => {
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error(
+          'Supabase environment variables are not configured. Copy .env.example to .env and add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.'
+        );
+      }
+
+      // Enforce non-admin roles client-side (also strictly enforced in PostgreSQL trigger)
+      const safeRole = role === 'wholesaler' ? 'wholesaler' : 'retailer';
+
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/login`,
+          data: {
+            role: safeRole,
+            full_name: fullName.trim(),
+            business_name: businessName.trim(),
+            license_no: licenseNo.trim(),
+            location: location.trim(),
+            phone: phone.trim(),
+          },
+        },
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      if (data.session && data.user) {
+        const user = await fetchAuthorizedProfile(data.user);
+        setCurrentUser(user);
+        addToast('Account created and signed in.', 'success', 'Welcome to MediStock');
+        return { user, requiresEmailVerification: false };
+      }
+
+      addToast(
+        'Verification email sent. Please confirm your email address before signing in.',
+        'info',
+        'Verify Your Email'
+      );
+      return { user: null, requiresEmailVerification: true, email: email.trim() };
+    },
+    [fetchAuthorizedProfile, addToast]
+  );
+
+  const resendVerificationEmail = useCallback(
+    async (email) => {
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Supabase is not configured.');
+      }
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim(),
+        options: {
+          emailRedirectTo: `${window.location.origin}/login`,
+        },
+      });
+      if (error) throw error;
+      addToast(`Verification email re-sent to ${email.trim()}.`, 'success', 'Email Sent');
+    },
+    [addToast]
+  );
+
+  const sendPasswordResetEmail = useCallback(
+    async (email) => {
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error(
+          'Supabase is not configured. Configure .env to enable password recovery emails.'
+        );
+      }
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      if (error) throw error;
+      addToast(
+        `Password reset link sent to ${email.trim()}. Check your inbox.`,
+        'success',
+        'Reset Email Sent'
+      );
+    },
+    [addToast]
+  );
+
+  const updatePassword = useCallback(
+    async (newPassword) => {
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Supabase is not configured.');
+      }
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      setIsPasswordRecovery(false);
+      addToast('Password updated successfully. You can now access your dashboard.', 'success', 'Password Reset');
+    },
+    [addToast]
+  );
+
+  // Fallback local demo login ONLY when Supabase is not configured in .env
   const loginAsRole = useCallback(
     (role, customOverrides = {}) => {
+      if (isSupabaseConfigured) {
+        addToast(
+          'Please sign in with your registered email and password.',
+          'info',
+          'Authentication Required'
+        );
+        return null;
+      }
       const base = DEMO_USERS[role] || DEMO_USERS.retailer;
-      const user = { ...base, ...customOverrides, role };
+      const user = { ...base, ...customOverrides, role, authMode: 'demo' };
       setCurrentUser(user);
-      addToast(`Signed in as ${user.name} (${role.toUpperCase()} demo)`, 'success', 'Demo Session Active');
+      addToast(`Signed in as ${user.name} (${role.toUpperCase()} preview)`, 'success', 'Preview Mode Active');
       return user;
     },
     [addToast]
   );
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    if (isSupabaseConfigured && supabase) {
+      await supabase.auth.signOut();
+    }
     setCurrentUser(null);
-    addToast('You have been signed out of the demo session.', 'info', 'Signed Out');
+    setIsPasswordRecovery(false);
+    addToast('You have been signed out.', 'info', 'Signed Out');
   }, [addToast]);
 
   const updateCurrentUserProfile = useCallback(
-    (updates) => {
-      setCurrentUser((prev) => (prev ? { ...prev, ...updates } : prev));
-      addToast('Profile details updated in demo session.', 'success', 'Profile Saved');
+    async (updates) => {
+      if (currentUser?.authMode === 'supabase' && supabase) {
+        const { error } = await supabase
+          .from('profiles')
+          .update({
+            full_name: updates.name,
+            business_name: updates.businessName,
+            phone: updates.phone,
+            location: updates.location,
+            license_no: updates.licenseNo,
+          })
+          .eq('id', currentUser.id);
+
+        if (error) {
+          addToast(error.message, 'danger', 'Update Failed');
+          return;
+        }
+      }
+
+      setCurrentUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              name: updates.name ?? prev.name,
+              businessName: updates.businessName ?? prev.businessName,
+              phone: updates.phone ?? prev.phone,
+              location: updates.location ?? prev.location,
+              licenseNo: updates.licenseNo ?? prev.licenseNo,
+              avatarInitials: getInitials(updates.name ?? prev.name),
+            }
+          : prev
+      );
+      addToast('Profile details updated.', 'success', 'Profile Saved');
     },
-    [addToast]
+    [currentUser, addToast]
   );
 
   // Retailer submits a purchase request
@@ -329,7 +624,6 @@ export function AppProvider({ children }) {
     [medicines, currentUser, addToast, pushAuditLog]
   );
 
-  // Admin: Retailer & Wholesaler verification & status management
   const updateRetailerStatus = useCallback(
     (retailerId, status) => {
       setRetailers((prev) => prev.map((r) => (r.id === retailerId ? { ...r, status } : r)));
@@ -402,13 +696,16 @@ export function AppProvider({ children }) {
   const markInvoicePaid = useCallback(
     (invId) => {
       setInvoices((prev) => prev.map((inv) => (inv.id === invId ? { ...inv, status: 'Paid' } : inv)));
-      addToast(`Invoice ${invId} recorded as Paid (demo).`, 'success');
+      addToast(`Invoice ${invId} recorded as Paid.`, 'success');
     },
     [addToast]
   );
 
   const value = {
     currentUser,
+    authLoading,
+    isPasswordRecovery,
+    isSupabaseConfigured,
     medicines,
     wholesalers,
     retailers,
@@ -423,6 +720,11 @@ export function AppProvider({ children }) {
     toasts,
     addToast,
     dismissToast,
+    signInWithEmail,
+    registerAccount,
+    resendVerificationEmail,
+    sendPasswordResetEmail,
+    updatePassword,
     loginAsRole,
     logout,
     updateCurrentUserProfile,

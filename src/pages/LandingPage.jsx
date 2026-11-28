@@ -575,11 +575,13 @@ export default function LandingPage() {
               </li>
               <li className="flex items-center gap-2">
                 <Phone className="w-4 h-4 text-[#16A6A1]" />
-                +91 22 4890 1200 (Demo)
+                <a href="tel:+919075458109" className="hover:text-white">
+                  +91 9075458109
+                </a>
               </li>
               <li className="flex items-start gap-2">
                 <MapPin className="w-4 h-4 text-[#16A6A1] shrink-0 mt-0.5" />
-                HealthTech Park, Tower B, Mumbai 400093
+                Nagpur, Maharashtra, India
               </li>
             </ul>
           </div>

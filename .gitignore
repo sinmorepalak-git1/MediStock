@@ -19,6 +19,7 @@ pnpm-debug.log*
 # Environment & platform
 .env
 .env.*
+!.env.example
 .vercel
 
 # Editor & OS files

@@ -24,6 +24,7 @@ export default function DashboardLayout({
 }) {
   const {
     currentUser,
+    isSupabaseConfigured,
     logout,
     loginAsRole,
     notifications,
@@ -31,6 +32,8 @@ export default function DashboardLayout({
     markAllNotificationsRead,
   } = useApp();
   const navigate = useNavigate();
+
+  const isLiveAuth = isSupabaseConfigured || currentUser?.authMode === 'supabase';
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -53,9 +56,9 @@ export default function DashboardLayout({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login', { replace: true });
   };
 
   const handleSwitchRole = (targetRole) => {
@@ -101,7 +104,7 @@ export default function DashboardLayout({
               {roleLabel}
             </span>
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#16A6A1]/20 text-teal-200 font-medium">
-              Demo
+              {isLiveAuth ? currentUser?.status || 'Active' : 'Demo'}
             </span>
           </div>
         </div>
@@ -322,26 +325,33 @@ export default function DashboardLayout({
                     </p>
                     <p className="text-[11px] text-slate-500 truncate">{currentUser?.email}</p>
                   </div>
-                  <div className="px-3 py-2">
-                    <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
-                      Switch Demo Dashboard
-                    </p>
-                    {['retailer', 'wholesaler', 'admin'].map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => handleSwitchRole(r)}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium capitalize flex items-center justify-between cursor-pointer ${
-                          role === r
-                            ? 'bg-[#16A6A1]/10 text-[#118A85]'
-                            : 'text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        <span>{r} Dashboard</span>
-                        {role === r && <span className="text-[10px] font-bold">Active</span>}
-                      </button>
-                    ))}
-                  </div>
+                  {!isLiveAuth ? (
+                    <div className="px-3 py-2">
+                      <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                        Switch Demo Dashboard
+                      </p>
+                      {['retailer', 'wholesaler', 'admin'].map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => handleSwitchRole(r)}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium capitalize flex items-center justify-between cursor-pointer ${
+                            role === r
+                              ? 'bg-[#16A6A1]/10 text-[#118A85]'
+                              : 'text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span>{r} Dashboard</span>
+                          {role === r && <span className="text-[10px] font-bold">Active</span>}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="px-4 py-2 text-xs text-slate-500 flex items-center justify-between">
+                      <span>Role</span>
+                      <span className="font-bold uppercase text-[#118A85]">{role}</span>
+                    </div>
+                  )}
                   <div className="border-t border-slate-100 pt-1 px-2">
                     <button
                       type="button"
@@ -349,7 +359,7 @@ export default function DashboardLayout({
                       className="w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-red-600 hover:bg-red-50 flex items-center gap-2 cursor-pointer"
                     >
                       <LogOut className="w-3.5 h-3.5" />
-                      Sign Out of Demo
+                      {isLiveAuth ? 'Sign Out' : 'Sign Out of Demo'}
                     </button>
                   </div>
                 </div>
